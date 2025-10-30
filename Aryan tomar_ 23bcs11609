@@ -1,0 +1,258 @@
+//// =======  AppConfig.java  =======
+package com.nimbus.config;
+import org.springframework.context.annotation.*;
+import com.nimbus.di.*;
+
+@Configuration
+@ComponentScan(basePackages = "com.nimbus.di")
+public class AppConfig {
+    @Bean
+    public Course course() {
+        return new Course("Java Development");
+    }
+    @Bean
+    public Student student() {
+        return new Student(course());
+    }
+}
+
+//// =======  Course.java  =======
+package com.nimbus.di;
+public class Course {
+    private String name;
+    public Course(String name) { this.name = name; }
+    public String getCourseName() { return name; }
+}
+
+//// =======  Student.java  =======
+package com.nimbus.di;
+public class Student {
+    private Course course;
+    public Student(Course course) { this.course = course; }
+    public void displayInfo() {
+        System.out.println("Student enrolled in: " + course.getCourseName());
+    }
+}
+
+//// =======  HibernateUtil.java  =======
+package com.nimbus.hibernate;
+import org.hibernate.*;
+import org.hibernate.cfg.Configuration;
+
+public class HibernateUtil {
+    private static SessionFactory sessionFactory;
+    static {
+        try {
+            sessionFactory = new Configuration().configure("hibernate.cfg.xml").buildSessionFactory();
+        } catch(Exception e) { e.printStackTrace(); }
+    }
+    public static SessionFactory getSessionFactory() { return sessionFactory; }
+}
+
+//// =======  StudentCRUD.java  =======
+package com.nimbus.hibernate;
+import org.hibernate.*;
+import jakarta.persistence.*;
+
+@Entity
+@Table(name="student")
+public class StudentCRUD {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private int id;
+    @Column private String name;
+    @Column private String course;
+
+    public StudentCRUD() {}
+    public StudentCRUD(String name, String course) { this.name=name; this.course=course; }
+    public int getId(){return id;}
+    public String getName(){return name;}
+    public String getCourse(){return course;}
+    public void setName(String n){name=n;}
+    public void setCourse(String c){course=c;}
+
+    public static void createStudent(String name, String course) {
+        Session s = HibernateUtil.getSessionFactory().openSession();
+        Transaction tx = s.beginTransaction();
+        s.save(new StudentCRUD(name, course));
+        tx.commit();
+        s.close();
+        System.out.println("Student Added");
+    }
+
+    public static void readStudents() {
+        Session s = HibernateUtil.getSessionFactory().openSession();
+        s.createQuery("from StudentCRUD", StudentCRUD.class).list().forEach(st ->
+            System.out.println(st.getId()+" "+st.getName()+" "+st.getCourse()));
+        s.close();
+    }
+
+    public static void updateStudent(int id, String newCourse) {
+        Session s = HibernateUtil.getSessionFactory().openSession();
+        Transaction tx = s.beginTransaction();
+        StudentCRUD st = s.get(StudentCRUD.class, id);
+        st.setCourse(newCourse);
+        s.update(st);
+        tx.commit();
+        s.close();
+        System.out.println("Student Updated");
+    }
+
+    public static void deleteStudent(int id) {
+        Session s = HibernateUtil.getSessionFactory().openSession();
+        Transaction tx = s.beginTransaction();
+        StudentCRUD st = s.get(StudentCRUD.class, id);
+        if(st!=null) s.delete(st);
+        tx.commit();
+        s.close();
+        System.out.println("Student Deleted");
+    }
+}
+
+//// =======  hibernate.cfg.xml  =======
+<?xml version='1.0' encoding='utf-8'?>
+<!DOCTYPE hibernate-configuration PUBLIC "-//Hibernate/Hibernate Configuration DTD 3.0//EN"
+"http://hibernate.sourceforge.net/hibernate-configuration-3.0.dtd">
+<hibernate-configuration>
+  <session-factory>
+    <property name="hibernate.connection.driver_class">com.mysql.cj.jdbc.Driver</property>
+    <property name="hibernate.connection.url">jdbc:mysql://localhost:3306/nimbusdb</property>
+    <property name="hibernate.connection.username">root</property>
+    <property name="hibernate.connection.password"></property>
+    <property name="hibernate.dialect">org.hibernate.dialect.MySQL8Dialect</property>
+    <property name="hibernate.hbm2ddl.auto">update</property>
+    <mapping class="com.nimbus.hibernate.StudentCRUD"/>
+    <mapping class="com.nimbus.transaction.Account"/>
+    <mapping class="com.nimbus.transaction.Transaction"/>
+  </session-factory>
+</hibernate-configuration>
+
+//// =======  Account.java  =======
+package com.nimbus.transaction;
+import jakarta.persistence.*;
+
+@Entity
+@Table(name="account")
+public class Account {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private int id;
+    private String name;
+    private double balance;
+
+    public Account(){}
+    public Account(String name,double balance){this.name=name;this.balance=balance;}
+    public int getId(){return id;}
+    public double getBalance(){return balance;}
+    public void setBalance(double b){this.balance=b;}
+}
+
+//// =======  Transaction.java  =======
+package com.nimbus.transaction;
+import jakarta.persistence.*;
+import java.util.Date;
+
+@Entity
+@Table(name="bank_transaction")
+public class Transaction {
+    @Id
+    @GeneratedValue(strategy=GenerationType.IDENTITY)
+    private int id;
+    private int fromAcc;
+    private int toAcc;
+    private double amount;
+    private Date date = new Date();
+    public Transaction(){}
+    public Transaction(int f,int t,double amt){this.fromAcc=f;this.toAcc=t;this.amount=amt;}
+}
+
+//// =======  AccountDAO.java  =======
+package com.nimbus.transaction;
+import org.hibernate.*;
+import org.springframework.stereotype.Repository;
+import com.nimbus.hibernate.HibernateUtil;
+
+@Repository
+public class AccountDAO {
+    public Account getAccount(int id) {
+        Session s = HibernateUtil.getSessionFactory().openSession();
+        Account a = s.get(Account.class, id);
+        s.close();
+        return a;
+    }
+    public void updateAccount(Account a) {
+        Session s = HibernateUtil.getSessionFactory().openSession();
+        Transaction tx = s.beginTransaction();
+        s.update(a);
+        tx.commit();
+        s.close();
+    }
+    public void saveTransaction(Transaction t) {
+        Session s = HibernateUtil.getSessionFactory().openSession();
+        org.hibernate.Transaction tx = s.beginTransaction();
+        s.save(t);
+        tx.commit();
+        s.close();
+    }
+}
+
+//// =======  TransactionService.java  =======
+package com.nimbus.transaction;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class TransactionService {
+    private final AccountDAO dao;
+    public TransactionService(AccountDAO dao){this.dao=dao;}
+
+    @Transactional
+    public void transferMoney(int fromId, int toId, double amount) {
+        Account from = dao.getAccount(fromId);
+        Account to = dao.getAccount(toId);
+        if(from.getBalance()<amount) throw new RuntimeException("Insufficient funds");
+        from.setBalance(from.getBalance()-amount);
+        to.setBalance(to.getBalance()+amount);
+        dao.updateAccount(from);
+        dao.updateAccount(to);
+        dao.saveTransaction(new Transaction(fromId,toId,amount));
+        System.out.println("Transaction successful: " + amount);
+    }
+}
+
+//// =======  TransactionConfig.java  =======
+package com.nimbus.transaction;
+import org.springframework.context.annotation.*;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+
+@Configuration
+@ComponentScan(basePackages = "com.nimbus.transaction")
+@EnableTransactionManagement
+public class TransactionConfig {}
+
+//// =======  MainApp.java  =======
+package com.nimbus;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import com.nimbus.config.*;
+import com.nimbus.di.*;
+import com.nimbus.hibernate.*;
+import com.nimbus.transaction.*;
+
+public class MainApp {
+    public static void main(String[] args) {
+        AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext(AppConfig.class);
+        Student s = ctx.getBean(Student.class);
+        s.displayInfo();
+        ctx.close();
+
+        StudentCRUD.createStudent("Alice", "Spring Boot");
+        StudentCRUD.readStudents();
+        StudentCRUD.updateStudent(1, "Microservices");
+        StudentCRUD.deleteStudent(2);
+
+        AnnotationConfigApplicationContext ctx2 = new AnnotationConfigApplicationContext(TransactionConfig.class);
+        TransactionService ts = ctx2.getBean(TransactionService.class);
+        ts.transferMoney(1, 2, 1000);
+        ctx2.close();
+    }
+}
